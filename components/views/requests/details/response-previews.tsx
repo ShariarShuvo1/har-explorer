@@ -197,23 +197,37 @@ export function HtmlPreview({ html, baseUrl }: { html: string; baseUrl: string }
 	const [allowRemote, setAllowRemote] = useState(false);
 	const switchId = useId();
 
-	// The iframe is fully sandboxed (no scripts, forms or popups). Unless the
-	// user opts in, the CSP also keeps the page from contacting remote servers.
-	const head = allowRemote
-		? `<base href="${escapeHtmlAttribute(baseUrl)}">`
-		: `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' data:; img-src data:; font-src data:; media-src data:">`;
+	const historyShim = `<script>
+		(() => {
+			for (const fn of ["replaceState", "pushState"]) {
+				try {
+					const orig = history[fn].bind(history);
+					history[fn] = (...args) => { try { orig(...args); } catch {} };
+				} catch {
+					history[fn] = () => {};
+				}
+			}
+		})();
+	</script>`;
+
+	const baseTag = baseUrl ? `<base href="${escapeHtmlAttribute(baseUrl)}">` : "";
+	const cspTag = allowRemote
+		? ""
+		: `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data: blob:; style-src 'unsafe-inline' data:; img-src data:; font-src data:; media-src data:">`;
+
+	const head = `${historyShim}${cspTag}${baseTag}`;
 	// System colors follow color-scheme, so the page matches the app theme.
 	const scheme = resolvedTheme === "dark" ? "dark" : "light";
 	const srcDoc = `<!DOCTYPE html><html><head><meta charset="utf-8">${head}<style>:root{color-scheme:${scheme}}body{background:Canvas;color:CanvasText}</style></head><body>${html}</body></html>`;
 
 	return (
 		<div className="space-y-2">
-			<PreviewBar label="HTML (scripts disabled)">
+			<PreviewBar label={allowRemote ? "HTML (remote resources enabled)" : "HTML (sandboxed)"}>
 				<Switch id={switchId} size="sm" checked={allowRemote} onCheckedChange={setAllowRemote} />
 				<Label
 					htmlFor={switchId}
 					className="text-xs font-normal"
-					title="Scripts stay disabled either way"
+					title="Allow the preview to load external scripts, styles, and media"
 				>
 					Load remote resources
 				</Label>
@@ -222,7 +236,7 @@ export function HtmlPreview({ html, baseUrl }: { html: string; baseUrl: string }
 				srcDoc={srcDoc}
 				title="HTML response preview"
 				className="h-96 w-full rounded-lg border bg-background"
-				sandbox=""
+				sandbox="allow-scripts"
 				referrerPolicy="no-referrer"
 			/>
 		</div>
